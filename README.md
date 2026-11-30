@@ -9,7 +9,7 @@ Project-lifecycle dashboard for an engineering firm. Opportunities flow through 
 - **Database** — Supabase Postgres + PostgREST. The **live schema is `beacon_v2`** (`supabase/migrations_v2/`); the legacy `beacon` schema (`supabase/migrations/`) is kept only as a cold backup. The frontend reads/writes exclusively from `beacon_v2`.
 - **Frontend** — Vite + React (ES modules), `@supabase/supabase-js`. Responsive phone → tablet → desktop, installable PWA. Lives in [`frontend/`](./frontend).
 - **Auth** — Supabase Auth (email + password). Two app roles (`Admin`, `User`) on `beacon_v2.users.role`, enforced in-app and via RLS.
-- **Edge Functions** (Deno, on Supabase) — `admin-users`, `send-alert`, `outlook-sync`, `timeclock-punch`, `timeclock-classify`, `timeclock-admin`, `timeclock-eod-sweep`, `generate-description`, `extract-business-cards`, `license-reminders`, `invoice-billing-reminders`. See [`supabase/functions/`](./supabase/functions).
+- **Edge Functions** (Deno, on Supabase) — `admin-users`, `send-alert`, `outlook-sync`, `timeclock-punch`, `timeclock-classify`, `timeclock-admin`, `timeclock-eod-sweep`, `generate-description`, `extract-business-cards`, `license-reminders`, `invoice-billing-reminders`, `beacon-mcp` (read-only MCP server for Claude connectors, Microsoft Entra sign-in — see its [README](./supabase/functions/beacon-mcp/README.md)). See [`supabase/functions/`](./supabase/functions).
 - **Scheduler** — GitHub Actions crons in [`.github/workflows/`](./.github/workflows): `alert-tick` (1 min), `outlook-sync-tick` (15 min), `timekeeping-classify-tick` (5 min), `timekeeping-eod-sweep-tick` (auto punch-out, every 15 min evenings), `license-reminders-tick` (daily), `invoice-billing-reminders-tick` (daily).
 - **Integrations** — Resend (email), Microsoft Graph (Outlook calendar sync), OpenAI (AI invoice-description generator and ephemeral business-card extraction). All keys are server-side Edge Function secrets, never in the browser.
 - **Office hardware** — a Raspberry Pi NFC reader (7" kiosk or headless OLED) posts punches to `timeclock-punch`. See [`pi/`](./pi).
@@ -24,7 +24,7 @@ MSMMBeacon/
 ├── supabase/
 │   ├── migrations_v2/           THE LIVE SCHEMA (beacon_v2). Apply in timestamp order via Studio.
 │   ├── migrations/              legacy v1 schema (beacon) — cold backup, not used by the app
-│   └── functions/               11 Edge Functions (see Stack above)
+│   └── functions/               12 Edge Functions (see Stack above)
 ├── .github/workflows/           6 cron ticks (alerts / outlook / timekeeping ×2 / licenses / invoice billing)
 ├── scripts/                     Python ingest/seed + maintenance + setup_outlook_rbac.ps1
 ├── pi/                          Raspberry Pi NFC tap reader (kiosk + headless)

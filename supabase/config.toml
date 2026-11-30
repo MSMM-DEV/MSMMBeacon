@@ -390,3 +390,10 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# beacon-mcp is a remote MCP server for Claude connectors. It is its own OAuth
+# authorization server (Microsoft Entra sign-in) and validates the bearer
+# tokens it issued itself; the gateway's Supabase-JWT check would reject them
+# and the unauthenticated discovery / OAuth endpoints, so verify_jwt stays OFF.
+[functions.beacon-mcp]
+verify_jwt = false
