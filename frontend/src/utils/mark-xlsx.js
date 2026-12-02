@@ -10,6 +10,8 @@
 //   • variant "subs"  → each project expands into a bold total row followed by
 //     its constituent lines (subs, primes, MSMM, and — for MHZ/MHZ PM JV
 //     projects — the prime remainder), whose month values sum back to the total.
+//     Linked ENG/PM views contain only MSMM's own total, just like InvoiceTable;
+//     the JV firms and independent MSMM sub appear only in the MHZ/MHZ PM view.
 //   • variant "msmm"  → one row per project; each month cell is MSMM's OWN
 //     portion for that (year, month) — the value on the project's first (MSMM)
 //     row in the InvoiceTable — instead of the project total. Same layout,
@@ -32,6 +34,8 @@ import {
   baseTypeForHz,
   isHzPrimeType,
   isMhzPerspectiveSub,
+  invoicePerspectiveRole,
+  perspectiveSubListBase,
   invoiceRemainderValue,
   linkedMsmmValue,
   normInvoicePerspectiveNumber,
@@ -42,6 +46,7 @@ import {
   statusFill,
   safeSheetName,
   downloadWorkbook,
+  manishDataWindow,
 } from "./manish-xlsx.js";
 
 const MONTHS_SHORT = [
@@ -82,10 +87,9 @@ function groupByYear(monthDescs) {
 // `actualsMinYear` gates the Total-Billed "Actuals" sum (attachment-counted
 // months) to INVOICE_ACTUALS_MIN_YEAR onward, mirroring the InvoiceTable —
 // pre-2026 billing is already captured by Contract − Rollforward.
-function makeResolvers(allRows, subInvoices, actualsMinYear = 2026) {
+function makeResolvers(allRows, subInvoices, actualsMinYear = 2026, msmmCompanyId = "__msmm_sub__") {
   const entriesFor   = (r) => subInvoices?.get(r.sourceId) || [];
   const subListFor   = (r) => entriesFor(r).filter(s => (s.kind || "sub") === "sub");
-  const primeListFor = (r) => entriesFor(r).filter(s => s.kind === "prime");
 
   const partyAmt  = (s, y, i) => Number(s?.byYear?.[y]?.amounts?.[i] || 0);
   const partyPaid = (s, y, i) => !!(s?.byYear?.[y]?.paid && s.byYear[y].paid[i]);
@@ -101,14 +105,14 @@ function makeResolvers(allRows, subInvoices, actualsMinYear = 2026) {
         (number && normInvoicePerspectiveNumber(c.projectNumber) === number)
       )) || r;
   };
-  const msmmAt = (r, y, i) => {
+  const msmmAt = (r, y, i, displayMissingYear = false) => {
     const src = msmmSourceFor(r);
     const yr = src.byYear?.[y];
-    if (!yr) return 0;
+    if (!yr && !displayMissingYear) return 0;
     return linkedMsmmValue({
       linked: isMhzPerspectiveSub(src, allRows),
-      storedValue: yr.msmmValues?.[i],
-      total: Number(yr.values?.[i] || 0),
+      storedValue: yr?.msmmValues?.[i],
+      total: Number(yr?.values?.[i] || 0),
       subValues: subListFor(src).map(s => partyAmt(s, y, i)),
     });
   };
@@ -116,11 +120,6 @@ function makeResolvers(allRows, subInvoices, actualsMinYear = 2026) {
   const projTotalAt = (r, y, i) => Number(r.byYear?.[y]?.values?.[i] || 0);
   const primePaidAt = (r, y, i) => !!(r.byYear?.[y]?.primePaid && r.byYear[y].primePaid[i]);
   const primeFileAt = (r, y, i) => ((r.byYear?.[y]?.primeFiles && r.byYear[y].primeFiles[i]) || []).length > 0;
-  // JV (HZ) prime remainder: project total − Σ real subs − MSMM.
-  const hzRemainderAt = (r, y, i) => invoiceRemainderValue(projTotalAt(r, y, i), [
-    ...subListFor(r).map(s => partyAmt(s, y, i)),
-    msmmAt(r, y, i),
-  ]);
 
   // ---- Contract / Total Billed / Total Remaining (whole-project scope) ----
   // Mirrors the InvoiceTable math exactly (tables.jsx):
@@ -183,18 +182,63 @@ function makeResolvers(allRows, subInvoices, actualsMinYear = 2026) {
   const subTotalBilled     = (s) => subContract(s) - subRollforward(s) + subBilledAttached(s);
   const msmmTotalBilled    = (r) => msmmContract(r) - msmmRollforward(r) + msmmBilledAttached(r);
 
+  // Select the same firms as InvoiceTable, then inject MSMM only on the JV
+  // side. Shared project_subs are not the ENG/PM perspective's own breakdown.
+  const breakdownFor = (r) => {
+    const entries = perspectiveSubListBase({
+      isPrimeRow: invoicePerspectiveRole(r, allRows) === "Prime",
+      mhzPerspectiveSub: isMhzPerspectiveSub(r, allRows),
+      primeEntry: entriesFor(r).find(s => s.kind === "prime"),
+      subEntries: subListFor(r),
+    });
+    if (!isHzPrimeType(r.type)) return entries;
+    const src = msmmSourceFor(r);
+    if (src === r || entries.some(s => s.companyId === msmmCompanyId)) return entries;
+    return [...entries, {
+      kind: "sub", syntheticPerspective: true, companyName: "MSMM",
+      contractAmount: msmmContract(r), remainingStart: src.remainingStart,
+      byYear: Object.fromEntries(yearsOfRow(src).map(y => [y, {
+        amounts: Array.from({ length: 12 }, (_, i) => msmmAt(src, y, i)),
+        paid: src.byYear[y].primePaid,
+        files: src.byYear[y].primeFiles,
+      }])),
+    }];
+  };
+
   return {
-    subListFor, primeListFor, partyAmt, partyPaid, partyFile,
-    msmmAt, projTotalAt, primePaidAt, primeFileAt, hzRemainderAt,
+    breakdownFor, subListFor, partyAmt, partyPaid, partyFile,
+    msmmAt, projTotalAt, primePaidAt, primeFileAt,
     msmmContract, projectTotalBilled, subTotalBilled, msmmTotalBilled,
     projContract, subContract,
   };
 }
 
+// The "All projects" window must follow the amounts actually exported too:
+// stale base totals may have different months/years from independent MSMM.
+export function invoiceSubsDataWindow({
+  baseRows = [], allRows = baseRows, subInvoices = new Map(), msmmCompanyId,
+} = {}) {
+  const R = makeResolvers(allRows, subInvoices, 2026, msmmCompanyId);
+  return manishDataWindow(baseRows.map(r => {
+    const linkedBase = isMhzPerspectiveSub(r, allRows);
+    const entries = R.breakdownFor(r);
+    const years = new Set([
+      ...Object.keys(r.byYear || {}),
+      ...entries.flatMap(s => Object.keys(s.byYear || {})),
+      ...(linkedBase ? R.subListFor(r).flatMap(s => Object.keys(s.byYear || {})) : []),
+    ]);
+    return { byYear: Object.fromEntries([...years].map(y => [y, {
+      values: Array.from({ length: 12 }, (_, i) =>
+        (linkedBase ? R.msmmAt(r, y, i, true) : R.projTotalAt(r, y, i)) ||
+        entries.reduce((value, s) => value || R.partyAmt(s, y, i), 0)),
+    }])) };
+  }));
+}
+
 // Build layout-ready sheet objects (pure — unit-testable without exceljs).
 // Returns { sheets: [{ name, title, exportedAt, monthCols, rows, includedCount }], includedCount }.
-// A project is skipped on a year's sheet when it billed nothing in that sheet's
-// in-scope months, so per-year tabs only list the projects active that year.
+// A project is skipped on a year's sheet when its exported amounts and (for
+// Mark-Subs) its rendered breakdown have no activity in the in-scope months.
 export function buildInvoiceGridSheets({
   variant = "grid",
   baseRows = [],
@@ -205,8 +249,9 @@ export function buildInvoiceGridSheets({
   isActualMonth = () => true,
   exportedAt = "",
   actualsMinYear = 2026,
+  msmmCompanyId = "__msmm_sub__",
 } = {}) {
-  const R = makeResolvers(allRows, subInvoices, actualsMinYear);
+  const R = makeResolvers(allRows, subInvoices, actualsMinYear, msmmCompanyId);
   const groups = groupByYear(monthDescs);
   // "subs" + "msmm" carry three whole-project-scope summary columns per line
   // (Contract · Total Billed · Total Remaining), mirroring the InvoiceTable's
@@ -228,10 +273,10 @@ export function buildInvoiceGridSheets({
     const rows = [];
     let included = 0;
 
-    const cellsFor = (fillPaid, fillFile, valueAt) =>
+    const cellsFor = (fillPaid, fillFile, valueAt, hasProjectBill = () => false) =>
       monthCols.map(mc => {
         const value = valueAt(mc.monthIdx);
-        return { value, fill: mc.isActual ? statusFill(fillPaid(mc.monthIdx), fillFile(mc.monthIdx), value) : null };
+        return { value, fill: (mc.isActual || hasProjectBill(mc.monthIdx)) ? statusFill(fillPaid(mc.monthIdx), fillFile(mc.monthIdx), value) : null };
       });
 
     for (const r of projects) {
@@ -247,18 +292,22 @@ export function buildInvoiceGridSheets({
         remaining: Number(contract || 0) - Number(billed || 0),
       });
 
-      // "msmm" (Print for Randy) exports MSMM's own portion per month instead
-      // of the project total; the skip rule then keys off the exported metric.
-      const valueAt = variant === "msmm"
-        ? (i) => R.msmmAt(r, year, i)
+      // A linked ENG/PM view shows only MSMM, including its total/footer.
+      // Use that same metric for both export values and year inclusion.
+      const linkedBase = variant === "subs" && isMhzPerspectiveSub(r, allRows);
+      const valueAt = variant === "msmm" || linkedBase
+        ? (i) => R.msmmAt(r, year, i, linkedBase)
         : (i) => R.projTotalAt(r, year, i);
       const projCells = cellsFor(
         (i) => R.primePaidAt(r, year, i),
         (i) => R.primeFileAt(r, year, i),
         valueAt,
+        variant === "subs" ? (i) => R.primeFileAt(r, year, i) : undefined,
       );
-      // Skip projects with no billing in this sheet's months.
-      if (!projCells.some(c => c.value)) continue;
+      const entries = variant === "subs" ? R.breakdownFor(r) : [];
+      // A zero JV total can still contain offsetting sub/remainder activity.
+      const hasBreakdownActivity = entries.some(s => monthCols.some(mc => R.partyAmt(s, year, mc.monthIdx)));
+      if (!projCells.some(c => c.value) && !hasBreakdownActivity) continue;
       included += 1;
 
       if (variant === "msmm") {
@@ -276,53 +325,56 @@ export function buildInvoiceGridSheets({
       // subs variant — total row + constituent lines.
       rows.push({
         proj, name, type, level: 0, bold: true, cells: projCells,
-        ...summarize(R.projContract(r), R.projectTotalBilled(r)),
+        ...summarize(
+          linkedBase ? R.msmmContract(r) : R.projContract(r),
+          linkedBase ? R.msmmTotalBilled(r) : R.projectTotalBilled(r)),
       });
+      const hasProjectBill = (i) => R.primeFileAt(r, year, i);
 
       // HZ prime remainder (base ENG/PM projects have none: total = MSMM + subs).
       if (isHzPrimeType(r.type)) {
         const rem = cellsFor(
           (i) => R.primePaidAt(r, year, i),
           (i) => R.primeFileAt(r, year, i),
-          (i) => R.hzRemainderAt(r, year, i),
+          (i) => invoiceRemainderValue(R.projTotalAt(r, year, i), entries.map(s => R.partyAmt(s, year, i))),
+          hasProjectBill,
         );
         // Remainder summary mirrors the in-app HZ white first row: project-scope
         // value minus every constituent line (real subs + MSMM), per column.
-        const remContract = invoiceRemainderValue(R.projContract(r), [
-          ...R.subListFor(r).map(R.subContract), R.msmmContract(r)]);
-        const remBilled = invoiceRemainderValue(R.projectTotalBilled(r), [
-          ...R.subListFor(r).map(R.subTotalBilled), R.msmmTotalBilled(r)]);
-        if (rem.some(c => c.value)) rows.push({
+        const remContract = invoiceRemainderValue(R.projContract(r), entries.map(R.subContract));
+        const remBilled = invoiceRemainderValue(R.projectTotalBilled(r), entries.map(R.subTotalBilled));
+        rows.push({
           proj: "", name: "MHZ (prime)", type: "Prime", level: 1, bold: false, cells: rem,
           ...summarize(remContract, remBilled),
         });
       }
 
-      for (const s of R.subListFor(r)) {
+      for (const s of entries) {
         const disc = s.discipline ? ` (${s.discipline})` : "";
+        const prime = s.kind === "prime";
         rows.push({
-          proj: "", name: `Sub · ${s.companyName || "Sub"}${disc}`, type: "Sub", level: 1, bold: false,
-          cells: cellsFor((i) => R.partyPaid(s, year, i), (i) => R.partyFile(s, year, i), (i) => R.partyAmt(s, year, i)),
+          proj: "", name: s.syntheticPerspective ? "MSMM" : `${prime ? "Prime" : "Sub"} · ${s.companyName || (prime ? "Prime" : "Sub")}${disc}`,
+          type: s.syntheticPerspective ? "MSMM" : prime ? "Prime" : "Sub", level: 1, bold: false,
+          cells: cellsFor((i) => R.partyPaid(s, year, i), (i) => R.partyFile(s, year, i), (i) => R.partyAmt(s, year, i), hasProjectBill),
           ...summarize(R.subContract(s), R.subTotalBilled(s)),
         });
       }
-      for (const p of R.primeListFor(r)) {
-        rows.push({
-          proj: "", name: `Prime · ${p.companyName || "Prime"}`, type: "Prime", level: 1, bold: false,
-          cells: cellsFor((i) => R.partyPaid(p, year, i), (i) => R.partyFile(p, year, i), (i) => R.partyAmt(p, year, i)),
-          ...summarize(R.subContract(p), R.subTotalBilled(p)),
+
+      // Linked base views already consist of MSMM alone; JV views carry it in
+      // entries with the base row's own paid/files. Ordinary projects retain
+      // their derived MSMM line.
+      if (!linkedBase && !isHzPrimeType(r.type)) {
+        const msmm = cellsFor(
+          (i) => R.primePaidAt(r, year, i),
+          (i) => R.primeFileAt(r, year, i),
+          (i) => R.msmmAt(r, year, i, true),
+          hasProjectBill,
+        );
+        if (msmm.some(c => c.value)) rows.push({
+          proj: "", name: "MSMM", type: "MSMM", level: 1, bold: false, cells: msmm,
+          ...summarize(R.msmmContract(r), R.msmmTotalBilled(r)),
         });
       }
-
-      const msmm = cellsFor(
-        (i) => R.primePaidAt(r, year, i),
-        (i) => R.primeFileAt(r, year, i),
-        (i) => R.msmmAt(r, year, i),
-      );
-      if (msmm.some(c => c.value)) rows.push({
-        proj: "", name: "MSMM", type: "MSMM", level: 1, bold: false, cells: msmm,
-        ...summarize(R.msmmContract(r), R.msmmTotalBilled(r)),
-      });
 
       rows.push({ spacer: true, cells: monthCols.map(() => ({ value: null })) });
     }

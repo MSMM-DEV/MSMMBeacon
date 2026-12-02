@@ -45,6 +45,7 @@ import {
 import {
   buildInvoiceGridSheets,
   exportInvoiceGridWorkbook,
+  invoiceSubsDataWindow,
 } from "./utils/mark-xlsx.js";
 import { getCurrentTableSnapshot } from "./table-state.js";
 import { PwaInstallChip, PwaOfflineChip, PwaUpdateToast } from "./pwa-ui.jsx";
@@ -5067,6 +5068,9 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
       ? { token: requestedTypes.join("_"), text: requestedTypes.join(" · ") }
       : invoiceTypeScope(snap);
     const mode = options?.mode || "default";
+    // InvoiceTable resolves perspectives among the rows on this billing tab,
+    // before its type/search filters. An archived sibling is not a live firm.
+    const perspectiveRows = variant === "subs" ? currentRows : invoiceMerged;
     // Callers may supply a richer titleFor (receives the year + type scope) —
     // Randy uses it to make the banner self-describing (options/types/sort).
     const titleFor = titleForOverride
@@ -5075,7 +5079,9 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
 
     let monthDescs;
     if (mode === "all") {
-      const w = manishDataWindow(baseRows);
+      const w = variant === "subs"
+        ? invoiceSubsDataWindow({ baseRows, allRows: perspectiveRows, subInvoices: subInvoicesAmended, msmmCompanyId: companies.find(c => c.isMsmm)?.id })
+        : manishDataWindow(baseRows);
       if (!w) throw new Error("No dated invoice data for the selected type(s).");
       monthDescs = manishMonthDescsBetween(w.startYear, w.startMonth, w.endYear, w.endMonth);
     } else if (mode === "years") {
@@ -5090,9 +5096,10 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
     }
 
     const built = buildInvoiceGridSheets({
-      variant, baseRows, allRows: invoiceMerged, subInvoices: subInvoicesAmended,
+      variant, baseRows, allRows: perspectiveRows, subInvoices: subInvoicesAmended,
       monthDescs, titleFor, isActualMonth: isActualInvoiceMonth, exportedAt,
       actualsMinYear: INVOICE_ACTUALS_MIN_YEAR,
+      msmmCompanyId: companies.find(c => c.isMsmm)?.id,
     });
     if (!built.includedCount || built.sheets.length === 0) {
       throw new Error("No invoice data for the selected type(s) / range.");
@@ -5841,6 +5848,11 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
   const invWindowMonths = useMemo(() => monthDescsForWindow(invWindowStart), [invWindowStart]);
   const invWindowAtDefault = invWindowStart === defaultWindowStartAbs();
   const manishYears = useMemo(() => manishAvailableYears(invoiceMerged, THIS_YEAR), [invoiceMerged]);
+  // Sub billing can extend beyond the years with a project-total invoice row.
+  const markSubsYears = useMemo(() => manishAvailableYears([
+    ...invoiceMerged,
+    ...[...subInvoicesAmended.values()].flat(),
+  ], THIS_YEAR), [invoiceMerged, subInvoicesAmended]);
 
   // Expose the projects-by-type snapshot to EXPORT_COLUMNS' countRefs helper.
   useEffect(() => {
@@ -7368,7 +7380,7 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
         <InvoiceExportModal
           title="Print for Mark - Subs"
           formats={["pdf", "excel"]}
-          years={manishYears}
+          years={markSubsYears}
           defaultStart={invWindowMonths[0]}
           defaultEnd={invWindowMonths[invWindowMonths.length - 1]}
           initialTypes={getCurrentTableSnapshot()?.typeFilter || []}
