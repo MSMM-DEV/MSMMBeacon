@@ -107,7 +107,7 @@ Verify with `curl -sI https://beacon.msmm-ai.com/sw.js` — you want `cf-cache-s
 
 ## Manish Invoices companion
 
-The **Print for Manish** sheet also has a separate installable app with live payment status and clickable invoice files. Open it from **Invoice → Print and export → Open Manish Invoices**, or use the independently hosted [Manish Invoices app](https://msmm-manish-invoices.rmehta-msmm.chatgpt.site). The hosted copy is owner-private and uses the existing Beacon login and invoice page access. See [installation, development, and deployment instructions](./docs/manish-invoices.md).
+The **Print for Manish** sheet also has a separate installable app with live payment status and clickable invoice files. Open **Manish Invoices** in Beacon's top bar beside Install, or use **Invoice → Print and export → Open Manish Invoices**. The top-bar button is available to users with Invoice access and opens the companion in its own window using the current Beacon sign-in. An independently hosted [Manish Invoices app](https://msmm-manish-invoices.rmehta-msmm.chatgpt.site) is also available; that Sites copy is owner-private. See [installation, development, and deployment instructions](./docs/manish-invoices.md).
 
 `npm run build:manish` in `frontend/` builds the independent app into `dist-manish/`; the normal build retains Beacon and adds `/manish/`. No database migration is required.
 

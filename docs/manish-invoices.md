@@ -4,6 +4,8 @@ An installable companion to **Print for Manish**. It shows the live monthly invo
 
 ## Open and install
 
+In Beacon, select **Manish Invoices** in the top bar beside the Install button. This entry is available wherever your account has Invoice access and opens `/manish/` in its own window, sharing the current Beacon sign-in. If the browser blocks a popup, the normal link opens the same view in a new tab. The Invoice page's Print and export menu also includes the companion link.
+
 The independent app address is [Manish Invoices](https://msmm-manish-invoices.rmehta-msmm.chatgpt.site). This Sites deployment is private to its owner and also requires the existing Beacon sign-in. Site sharing is separate from Beacon's invoice page access; both must permit a visitor.
 
 1. Open the address in Chrome and sign in with your Beacon email and password.

@@ -723,6 +723,7 @@ body {
   flex: 0 0 auto;
   min-width: 0;
 }
+.bx-manish-link { flex: 0 0 auto; text-decoration: none; white-space: nowrap; }
 .bx-crumb-sep { color: var(--text-soft); flex: 0 0 auto; }
 /* The root crumb is dropped at phone widths (rule in the frame section
    above), so its separator has to go with it. */

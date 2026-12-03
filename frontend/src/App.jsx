@@ -6207,6 +6207,28 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
           <div className="bx-topbar-actions">
             <PwaOfflineChip/>
             <PwaInstallChip/>
+            {access.canTab("invoice") && (
+              <a
+                className="pwa-install-chip bx-manish-link"
+                href={import.meta.env.VITE_MANISH_APP_URL || "/manish/"}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open Manish Invoices in a separate window"
+                title="Open Manish Invoices in a separate window"
+                onClick={event => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  const appWindow = window.open(event.currentTarget.href, "beacon-manish-invoices", "popup,width=1440,height=900,resizable=yes,scrollbars=yes");
+                  if (appWindow) {
+                    appWindow.opener = null;
+                    event.preventDefault();
+                    appWindow.focus();
+                  }
+                }}
+              >
+                <Icon name="file" size={12}/>
+                <span className="pwa-install-chip-label">Manish Invoices</span>
+              </a>
+            )}
             <Tooltip label={tweaks.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button variant="ghost" size="icon" aria-label={tweaks.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setTweak("theme", tweaks.theme === "dark" ? "light" : "dark")}>
                 <Icon name={tweaks.theme === "dark" ? "sun" : "moon"} size={18}/>
