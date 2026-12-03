@@ -105,6 +105,12 @@ Production is reachable on the Vercel domain (`beacon-msmm.vercel.app`) and on a
 
 Verify with `curl -sI https://beacon.msmm-ai.com/sw.js` — you want `cf-cache-status: BYPASS`/`DYNAMIC` and an `etag` matching the Vercel domain.
 
+## Manish Invoices companion
+
+The **Print for Manish** sheet also has a separate installable app with live payment status and clickable invoice files. Open it from **Invoice → Print and export → Open Manish Invoices**, or use the independently hosted [Manish Invoices app](https://msmm-manish-invoices.rmehta-msmm.chatgpt.site). The hosted copy is owner-private and uses the existing Beacon login and invoice page access. See [installation, development, and deployment instructions](./docs/manish-invoices.md).
+
+`npm run build:manish` in `frontend/` builds the independent app into `dist-manish/`; the normal build retains Beacon and adds `/manish/`. No database migration is required.
+
 ## PWA update behavior
 
 The app is an installable PWA. It actively checks for new builds (on launch, every ~60 s, and whenever you return to the window or reconnect), applies updates **silently when the app is backgrounded**, and shows an "Update available" prompt when you're actively using it. The first time you deploy the build that contains this logic, fully quit + reopen the installed app once to bootstrap the new worker; every later deploy is then automatic — provided the Cloudflare caching caveat above is handled on the custom domain.

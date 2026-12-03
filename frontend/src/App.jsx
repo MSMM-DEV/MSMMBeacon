@@ -6357,6 +6357,11 @@ function BeaconApp({ initial, initialAccess, currentUser, onSignOut, onRefreshCu
                   <DropdownMenuItem onSelect={() => setManishExportOpen(true)}>
                     <Icon name="export" size={14}/>Print for Manish
                   </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <a href={import.meta.env.VITE_MANISH_APP_URL || "/manish/"} target="_blank" rel="noopener noreferrer">
+                      <Icon name="external" size={14}/>Open Manish Invoices
+                    </a>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setRandyExportOpen(true)}>
                     <Icon name="export" size={14}/>Print for Randy
                   </DropdownMenuItem>

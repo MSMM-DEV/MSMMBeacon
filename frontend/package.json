@@ -9,7 +9,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:manish": "vite build --mode manish",
     "preview": "vite preview",
+    "preview:manish": "vite preview --mode manish --port 4174",
+    "manish:icons": "node scripts/generate-manish-icons.mjs",
     "pwa:icons": "node scripts/generate-pwa-icons.mjs"
   },
   "dependencies": {
@@ -50,6 +53,7 @@
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "@vitejs/plugin-react": "^4.3.2",
+    "react-test-renderer": "^18.3.1",
     "vite": "^5.4.8",
     "vite-plugin-pwa": "^1.3.0"
   }

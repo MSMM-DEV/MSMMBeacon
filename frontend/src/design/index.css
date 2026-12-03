@@ -40,6 +40,7 @@
 @import "./pages/projects.css"      layer(beacon);
 @import "./pages/events.css"        layer(beacon);
 @import "./pages/invoice.css"       layer(beacon);
+@import "./pages/manish.css"        layer(beacon);
 @import "./pages/receivables.css"   layer(beacon);
 @import "./pages/directory.css"     layer(beacon);
 @import "./pages/business-card-import.css" layer(beacon);

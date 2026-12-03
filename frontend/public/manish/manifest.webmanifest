@@ -1,0 +1,18 @@
+{
+  "id": "/manish/",
+  "name": "Manish Invoices",
+  "short_name": "Manish",
+  "description": "Live monthly invoices, payment status, and attached invoice documents for MSMM Engineering.",
+  "lang": "en-US",
+  "start_url": "/manish/",
+  "scope": "/manish/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "theme_color": "#234e78",
+  "background_color": "#ffffff",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    { "src": "/manish-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/manish-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

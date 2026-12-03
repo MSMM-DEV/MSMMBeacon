@@ -1,4 +1,5 @@
 import { fileURLToPath, URL } from "node:url";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -34,7 +35,24 @@ const BUILD_ID = String(Date.now());
 // Offline still works: the NetworkFirst shell falls back to the last-seen
 // index.html, and every asset it references is in the precache.
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const standalone = mode === "manish";
+  const rootPath = fileURLToPath(new URL("./", import.meta.url));
+  const manishManifest = JSON.parse(readFileSync(new URL("./public/manish/manifest.webmanifest", import.meta.url), "utf8"));
+  return {
+  root: standalone ? fileURLToPath(new URL("./manish/", import.meta.url)) : rootPath,
+  envDir: rootPath,
+  publicDir: fileURLToPath(new URL("./public/", import.meta.url)),
+  build: {
+    outDir: fileURLToPath(new URL(standalone ? "./dist-manish/" : "./dist/", import.meta.url)),
+    emptyOutDir: true,
+    rollupOptions: standalone ? undefined : {
+      input: {
+        beacon: fileURLToPath(new URL("./index.html", import.meta.url)),
+        manish: fileURLToPath(new URL("./manish/index.html", import.meta.url)),
+      },
+    },
+  },
   define: {
     __BUILD_ID__: JSON.stringify(BUILD_ID),
   },
@@ -70,7 +88,9 @@ export default defineConfig({
         "apple-touch-icon.png",
         "icon-source.svg",
       ],
-      manifest: {
+      manifest: standalone ? {
+        ...manishManifest, id: "/manish-invoices", start_url: "/", scope: "/",
+      } : {
         id:               "/?source=pwa",
         name:             "MSMM Beacon",
         short_name:       "Beacon",
@@ -182,8 +202,24 @@ export default defineConfig({
         type:    "module",
       },
     }),
+    {
+      name: "entry-specific-manifest",
+      enforce: "post",
+      // vite-plugin-pwa injects the default manifest in every HTML entry.
+      // Keep exactly one declaration, matching this entry's app identity.
+      transformIndexHtml: {
+        order: "post",
+        handler(html, context) {
+          const companion = standalone || context.filename?.replaceAll("\\", "/").endsWith("/manish/index.html");
+          const href = companion && !standalone ? "/manish/manifest.webmanifest" : "/manifest.webmanifest";
+          return html.replace(/<link\b[^>]*\brel=["']manifest["'][^>]*>/gi, "")
+            .replace("</head>", `  <link rel="manifest" href="${href}"${companion ? ' crossorigin="use-credentials"' : ""}/>\n</head>`);
+        },
+      },
+    },
   ],
   server: { port: 5173, strictPort: true },
+  };
 });
 
 function supabaseUrl({ url }) {

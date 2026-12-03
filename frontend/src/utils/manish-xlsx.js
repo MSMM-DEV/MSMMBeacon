@@ -77,11 +77,18 @@ function colLetter(n) {
 
 // Three-state fill, matching the InvoiceTable cell coloring. Returns an
 // exceljs fill object or null (no fill).
+export function manishPaymentStatus({ paid, hasFile, amount, isActual = true }) {
+  if (!isActual) return "projection";
+  if (paid) return "paid";
+  if (hasFile) return "submitted";
+  if (amount != null && Number(amount) !== 0) return "unpaid";
+  return "empty";
+}
+
 function statusFill(paid, hasFile, amount) {
-  let argb = null;
-  if (paid) argb = GREEN;
-  else if (hasFile) argb = YELLOW;
-  else if (amount != null && amount !== 0) argb = RED;
+  const argb = { paid: GREEN, submitted: YELLOW, unpaid: RED }[
+    manishPaymentStatus({ paid, hasFile, amount })
+  ];
   if (!argb) return null;
   return { type: "pattern", pattern: "solid", fgColor: { argb } };
 }
@@ -232,11 +239,15 @@ export function buildManishExportData({ baseRows = [], allRows = baseRows, subIn
     const baseType = baseTypeForHz(r.type);
     if (!baseType) return r;
     const number = normInvoicePerspectiveNumber(r.projectNumber);
-    return (allRows || []).find(candidate =>
-      (candidate.type || "ENG") === baseType && (
-        (r.sourceId && candidate.sourceId === r.sourceId) ||
-        (number && normInvoicePerspectiveNumber(candidate.projectNumber) === number)
-      )) || r;
+    const candidates = (allRows || []).filter(candidate => (candidate.type || "ENG") === baseType);
+    const exact = r.sourceId && candidates.find(candidate => candidate.sourceId === r.sourceId);
+    if (exact) return exact;
+    // A number fallback is only safe for an unambiguous legacy relationship.
+    // Two different source projects may legitimately share an old number.
+    const legacy = candidates.filter(candidate => number &&
+      normInvoicePerspectiveNumber(candidate.projectNumber) === number &&
+      (!r.sourceId || !candidate.sourceId));
+    return legacy.length === 1 ? legacy[0] : r;
   };
 
   const msmmAtDesc = (r, d) => {
@@ -267,22 +278,32 @@ export function buildManishExportData({ baseRows = [], allRows = baseRows, subIn
     const subNames = Array.from({ length: maxSubs }, (_, j) => subs[j]?.companyName || "");
     const months = monthDescs.map((d) => {
       const yr = r.byYear?.[d.year] || {};
-      const msmmYr = msmmSourceFor(r).byYear?.[d.year] || yr;
+      const msmmYr = msmmSourceFor(r).byYear?.[d.year] || {};
       return {
+        year: d.year,
+        monthIdx: d.monthIdx,
         // Projected (future) months are left uncolored in the sheet.
         isActual: !!isActualMonth(d.year, d.monthIdx),
+        invoiceId: msmmYr.id || null,
         msmmAmount: msmmAtDesc(r, d),
         invoiceNumber: (msmmYr.invoiceNumbers && msmmYr.invoiceNumbers[d.monthIdx]) || null,
         primePaid: !!(msmmYr.primePaid && msmmYr.primePaid[d.monthIdx]),
         primeHasFile: ((msmmYr.primeFiles && msmmYr.primeFiles[d.monthIdx]) || []).length > 0,
+        // The web companion opens exactly the files that color the workbook.
+        // In HZ views these belong to the linked ENG/PM year row, not r.
+        primeFiles: msmmYr.primeFiles?.[d.monthIdx] || [],
         subs: Array.from({ length: maxSubs }, (_, j) => {
           const s = subs[j];
           const sy = s?.byYear?.[d.year];
           if (!s) return { amount: null, paid: false, hasFile: false };
           return {
+            companyId: s.companyId || null,
+            invoiceId: sy?.subInvoiceIds?.[d.monthIdx] || null,
             amount: (sy?.amounts && sy.amounts[d.monthIdx]) ?? null,
             paid: !!(sy?.paid && sy.paid[d.monthIdx]),
+            paidAt: sy?.paidAt?.[d.monthIdx] || null,
             hasFile: ((sy?.files && sy.files[d.monthIdx]) || []).length > 0,
+            files: sy?.files?.[d.monthIdx] || [],
           };
         }),
       };
@@ -292,6 +313,9 @@ export function buildManishExportData({ baseRows = [], allRows = baseRows, subIn
     // sort follow it.
     const isMhz = isHzPrimeType(r.type);
     return {
+      key: `${r.type || "ENG"}:${r.sourceId || normInvoicePerspectiveNumber(r.projectNumber) || r.id || included.indexOf(r)}`,
+      type: r.type || "ENG",
+      sourceId: r.sourceId || null,
       projectNumber: isMhz ? (r.mhzProjectNumber || r.projectNumber) : r.projectNumber,
       name:          isMhz ? (r.mhzProjectName   || r.name)          : r.name,
       subNames, months,

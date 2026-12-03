@@ -101,3 +101,9 @@ Company Name, Contact Person, Email, Phone, Address, Notes.
 ONLY Company Name Required Field
 
 Both are referenced by the project tables; contract-specific amounts stay on the project row.
+
+---
+
+**Manish Invoices companion**
+
+The Print for Manish invoice export also has a separately installable, read-only web app. Keep the export's stacked month sections, columns, project-number sorting, monetary/perspective rules, and red/yellow/green actual-month statuses; projections stay uncolored. Add period/type/search controls, month navigation, and invoice document/payment details. A user can select an invoice number or populated amount, see whether MSMM was paid or a sub was paid, and open every attached invoice file. Paid entries without a document remain accessible and explicitly identify the missing attachment. Use existing Beacon credentials and invoice interface access against the same live database. The standalone app opens directly to this sheet in its own window and supports desktop/Dock installation. Implementation and delivery details live in `docs/manish-invoices.md`.

@@ -3,6 +3,7 @@
 // Copy `.env.example` → `.env.local` and fill in your own values.
 
 import { createClient } from "@supabase/supabase-js";
+import { readInvoicePages } from "./manish/read.js";
 import { adaptDirectoryCompany } from "./lib/company-directory";
 import { patchForIntervalCategory } from "./timekeepingPolicy";
 import {
@@ -211,12 +212,13 @@ export async function adminAction(action, payload = {}) {
 // Resolve the beacon.users row for the currently-signed-in auth user.
 // Matches first by auth_user_id (set by the backfill trigger / admin API),
 // then falls back to a case-insensitive email match.
-export async function fetchCurrentBeaconUser() {
+export async function fetchCurrentBeaconUser({ strict = false } = {}) {
   const { data: sess } = await supabase.auth.getSession();
   const authUser = sess?.session?.user;
   if (!authUser) { _currentBeaconUser = null; return null; }
 
   let row = null;
+  let lookupError = null;
   // Try auth_user_id first — unique, and the trigger links on insert.
   {
     const { data, error } = await supabase
@@ -224,6 +226,7 @@ export async function fetchCurrentBeaconUser() {
       .select("*")
       .eq("auth_user_id", authUser.id)
       .maybeSingle();
+    if (error) lookupError = error;
     if (!error && data) row = data;
   }
   // Fallback: email match (citext is case-insensitive but we lowercase anyway).
@@ -233,8 +236,11 @@ export async function fetchCurrentBeaconUser() {
       .select("*")
       .ilike("email", authUser.email)
       .maybeSingle();
+    if (error) lookupError = error;
     if (!error && data) row = data;
   }
+
+  if (!row && strict && lookupError) throw new Error(`Could not verify your Beacon profile: ${lookupError.message}`);
 
   _currentBeaconUser = row;
   return row;
@@ -2374,7 +2380,19 @@ function subEntryArrays(agg, projectId, kind, companyId) {
   };
 }
 
-export async function loadBeacon() {
+export async function loadBeacon({ invoiceOnly = false } = {}) {
+  // The companion reuses the same normalization below, but reads only its
+  // invoice dependencies. Its snapshots are strict and paginated so a failed
+  // or truncated file query cannot masquerade as an unattached invoice.
+  const coreRead = (makeQuery, label) => invoiceOnly
+    ? readInvoicePages(() => makeQuery().order("id"), label)
+    : pget(makeQuery(), label);
+  const invoiceRead = (table) => invoiceOnly
+    ? readInvoicePages(() => supabase.from(table).select("*").order("id"), table)
+    : supabase.from(table).select("*").then(({ data, error }) => {
+      if (error) { console.warn(`[beacon_v2] ${table} fetch skipped:`, error.message); return []; }
+      return data || [];
+    });
   // v2 collapsed the 5 v1 pipeline tables (potential_projects, awaiting_verdict,
   // awarded_projects, closed_out_projects, soq) into a single beacon_v2.projects
   // table keyed on a `status` column. We pull all projects in one query and
@@ -2387,26 +2405,26 @@ export async function loadBeacon() {
     openBidRows, invoiceNoteRows, invoiceLinkRows, projectItemRows,
     amendmentRows, contactRows,
   ] = await Promise.all([
-    pget(supabase.from("users").select("*").order("display_name"), "users"),
-    pget(supabase.from("companies").select("*").order("name"), "companies"),
-    pget(
-      supabase.from("projects")
+    coreRead(() => supabase.from("users").select("*").order("display_name"), "users"),
+    coreRead(() => supabase.from("companies").select("*").order("name"), "companies"),
+    coreRead(
+      () => supabase.from("projects")
         .select("*, subs:project_subs(*), pms:project_pms(user_id), stage:stage_id(name)")
         .order("year", { ascending: false })
         .order("project_name"),
       "projects"
     ),
-    pget(
+    coreRead(
       // All years — the Invoice tab is a rolling multi-year window now, so we
       // can't scope to THIS_YEAR. mergeInvoiceYears folds a project's per-year
       // rows together for display; the volume is small (one row per project
       // per year), so a full pull is fine.
-      supabase.from("anticipated_invoice")
+      () => supabase.from("anticipated_invoice")
         .select("*, pms:anticipated_invoice_pms(user_id)")
         .order("project_name"),
       "anticipated_invoice"
     ),
-    pget(
+    invoiceOnly ? [] : pget(
       supabase.from("events")
         .select("*, attendees:event_attendees(user_id)")
         .order("event_date", { ascending: false, nullsFirst: false }),
@@ -2415,7 +2433,7 @@ export async function loadBeacon() {
     // `leads` (renamed from v1 `hot_leads`) + `lead_attendees`. If the
     // schema migration hasn't been applied yet (e.g. frontend deployed
     // ahead of the SQL), swallow the error so the rest of the app boots.
-    supabase.from("leads")
+    invoiceOnly ? [] : supabase.from("leads")
       .select("*, attendees:lead_attendees(user_id)")
       .order("date_time", { ascending: false, nullsFirst: false })
       .then(({ data, error }) => {
@@ -2428,24 +2446,12 @@ export async function loadBeacon() {
     // Sub invoices + their attached files; if the migration isn't applied
     // yet, gracefully degrade to empty arrays so the rest of the app boots.
     // All years — sub billing also feeds the rolling multi-year window.
-    supabase.from("sub_invoices").select("*")
-      .then(({ data, error }) => {
-        if (error) { console.warn("[beacon_v2] sub_invoices fetch skipped:", error.message); return []; }
-        return data || [];
-      }),
-    supabase.from("sub_invoice_files").select("*")
-      .then(({ data, error }) => {
-        if (error) { console.warn("[beacon_v2] sub_invoice_files fetch skipped:", error.message); return []; }
-        return data || [];
-      }),
-    supabase.from("prime_invoice_files").select("*")
-      .then(({ data, error }) => {
-        if (error) { console.warn("[beacon_v2] prime_invoice_files fetch skipped:", error.message); return []; }
-        return data || [];
-      }),
+    invoiceRead("sub_invoices"),
+    invoiceRead("sub_invoice_files"),
+    invoiceRead("prime_invoice_files"),
     // Project-level (party) file attachments. New in 20260514120000; degrade
     // gracefully if the migration hasn't been applied yet.
-    supabase.from("invoice_party_files").select("*")
+    invoiceOnly ? [] : supabase.from("invoice_party_files").select("*")
       .then(({ data, error }) => {
         if (error) { console.warn("[beacon_v2] invoice_party_files fetch skipped:", error.message); return []; }
         return data || [];
@@ -2455,12 +2461,13 @@ export async function loadBeacon() {
     // the app boots — the chart just falls back to no-benchmark mode.
     supabase.from("app_settings").select("*").limit(1)
       .then(({ data, error }) => {
+        if (error && invoiceOnly) throw new Error(`app_settings: ${error.message}`);
         if (error) { console.warn("[beacon_v2] app_settings fetch skipped:", error.message); return []; }
         return data || [];
       }),
     // Open Bids — pre-Awaiting pipeline stage. Newest due first; rows without
     // a due date sort last. Gracefully degrade if the migration hasn't landed.
-    supabase.from("open_bids")
+    invoiceOnly ? [] : supabase.from("open_bids")
       .select("*")
       .order("due_at", { ascending: true, nullsFirst: false })
       .then(({ data, error }) => {
@@ -2472,7 +2479,7 @@ export async function loadBeacon() {
     // without the migration applied degrades to an empty thread instead of
     // failing the whole invoice load. Newest-first; annotated onto each
     // invoice row as `notesLog` below.
-    supabase.from("invoice_notes")
+    invoiceOnly ? [] : supabase.from("invoice_notes")
       .select("*")
       .order("created_at", { ascending: false })
       .then(({ data, error }) => {
@@ -2482,7 +2489,7 @@ export async function loadBeacon() {
     // Awarded ↔ Invoice project links (20260611120100). Keyed on the invoice
     // PROJECT NUMBER (the merge key of the Invoice table), not an invoice row
     // id. Own graceful-degrade query so an un-migrated DB just shows no links.
-    supabase.from("project_invoice_links")
+    invoiceOnly ? [] : supabase.from("project_invoice_links")
       .select("*")
       .then(({ data, error }) => {
         if (error) { console.warn("[beacon_v2] project_invoice_links fetch skipped:", error.message); return []; }
@@ -2491,7 +2498,7 @@ export async function loadBeacon() {
     // Projects (tree-structured work breakdown — beacon_v2.project_items).
     // Own graceful-degrade query so an un-migrated DB just shows an empty
     // Projects tab. Subs + additional PMs ride along via the join embeds.
-    supabase.from("project_items")
+    invoiceOnly ? [] : supabase.from("project_items")
       .select("*, subs:project_item_subs(*), pms:project_item_pms(user_id)")
       .order("created_at", { ascending: true })
       .then(({ data, error }) => {
@@ -2502,7 +2509,7 @@ export async function loadBeacon() {
     // un-migrated DB just reports no amendments, so every Contract Value falls
     // back to the plain contract amount and nothing on the page breaks.
     // Ascending by created_at so "Amendment 1/2/3" numbering is stable.
-    supabase.from("invoice_amendments")
+    invoiceOnly ? [] : supabase.from("invoice_amendments")
       .select("*")
       .order("created_at", { ascending: true })
       .then(({ data, error }) => {
@@ -2512,7 +2519,7 @@ export async function loadBeacon() {
     // Directory contacts (20260914120000) — many people per client / company.
     // Own graceful-degrade query: an un-migrated DB falls back to the parent
     // rows' legacy contact_person / email / phone scalars (see contactSummary).
-    supabase.from("contacts")
+    invoiceOnly ? [] : supabase.from("contacts")
       .select("*")
       .order("ord", { ascending: true })
       .order("created_at", { ascending: true })
