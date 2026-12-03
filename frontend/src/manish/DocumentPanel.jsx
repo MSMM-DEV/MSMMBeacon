@@ -24,7 +24,7 @@ export function DocumentPanel({ detail, onClose, openerRef }) {
 
   if (!detail) return null;
   const status = manishPaymentStatus({ paid: detail.paid, hasFile: detail.files.length > 0, amount: detail.amount });
-  const statusText = detail.paid ? detail.isSub ? "Paid to sub" : "Received by MSMM"
+  const statusText = detail.paid ? detail.paidLabel || (detail.isSub ? "Paid to sub" : "Received by MSMM")
     : status === "submitted" ? "Submitted · awaiting payment" : "Unpaid";
   const openInTab = async () => {
     if (!filePath) return;
@@ -47,9 +47,9 @@ export function DocumentPanel({ detail, onClose, openerRef }) {
           <p className="mi-document-project">{detail.row.name}</p>
           <div className="mi-document-amount">{fmtMoney(detail.amount || 0)}<span className="mi-payment-label" data-state={status}>{statusText}</span></div>
           {!detail.month.isActual && <p className="mi-note">Projection month. Status reflects the payment and documents already recorded.</p>}
-          {detail.month.invoiceNumber && !detail.isSub && <p>Invoice <strong>{detail.month.invoiceNumber}</strong></p>}
+          {detail.month.invoiceNumber && <p>Invoice <strong>{detail.month.invoiceNumber}</strong></p>}
           {detail.paidAt && <p>Paid {fmtDate(detail.paidAt)}</p>}
-          {!detail.isSub && <p className="mi-note">Project total and MSMM use the same recorded payment status.</p>}
+          {detail.paymentNote && <p className="mi-note">{detail.paymentNote}</p>}
         </div>
         {detail.files.length ? <>
           <div className="mi-document-files" aria-label="Attached invoices">

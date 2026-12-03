@@ -1,5 +1,7 @@
 # Manish Invoices Implementation Plan
 
+**Follow-up correction, 2026-12-03:** The user identified **Print for Mark - Subs** as the intended reference and requested a more compact UI. Replace the original sheet model with the shared Mark-Subs builder, retain invoice/payment viewing, add year navigation and compact pinned project/firm rows, and include contract amendments in strict invoice-only reads. Current behavior is documented in `docs/manish-invoices.md` and `PLAN.md`; the original implementation steps below record the earlier version.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Ship a separately installable, live, read-only version of Print for Manish with invoice files and payment details.

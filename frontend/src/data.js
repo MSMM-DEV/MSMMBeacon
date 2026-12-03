@@ -2509,7 +2509,7 @@ export async function loadBeacon({ invoiceOnly = false } = {}) {
     // un-migrated DB just reports no amendments, so every Contract Value falls
     // back to the plain contract amount and nothing on the page breaks.
     // Ascending by created_at so "Amendment 1/2/3" numbering is stable.
-    invoiceOnly ? [] : supabase.from("invoice_amendments")
+    invoiceOnly ? coreRead(() => supabase.from("invoice_amendments").select("*").order("created_at", { ascending: true }), "invoice_amendments") : supabase.from("invoice_amendments")
       .select("*")
       .order("created_at", { ascending: true })
       .then(({ data, error }) => {

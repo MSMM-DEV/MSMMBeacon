@@ -273,7 +273,7 @@ test("Mark-Subs includes a base year with stored MSMM billing but zero raw total
 
 test("Mark-Subs resolves number-only siblings within the same type pair", () => {
   const { base, hz, options } = wulfertPair("PM", "MHZ PM");
-  hz.sourceId = "other-source";
+  hz.sourceId = null;
   hz.projectNumber = " 202419 ";
   const wrongPair = { ...base, id: "wrong", type: "ENG", msmmAmount: 999999 };
   const sheet = buildInvoiceGridSheets({ ...options, baseRows: [hz], allRows: [wrongPair, base, hz] }).sheets[0];

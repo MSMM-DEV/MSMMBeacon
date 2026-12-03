@@ -116,6 +116,30 @@ export function normInvoicePerspectiveNumber(projectNumber) {
     : "";
 }
 
+// Read-only reporting needs one unambiguous sibling before joining monetary
+// data or private documents. Conflicting project IDs never link by number;
+// number-only matching remains available for legacy source-less rows.
+export function invoicePerspectiveSiblingFor(row, rows = []) {
+  if (!row) return null;
+  const pick = target => {
+    const siblingType = pairSiblingOf(target.type);
+    if (!siblingType) return null;
+    const candidates = rows.filter(c => (c.type || "ENG") === siblingType);
+    const exact = target.sourceId && candidates.filter(c => c.sourceId === target.sourceId);
+    if (exact?.length) return exact.length === 1 ? exact[0] : null;
+    const number = normInvoicePerspectiveNumber(target.projectNumber);
+    const legacy = candidates.filter(c => number && normInvoicePerspectiveNumber(c.projectNumber) === number &&
+      (!target.sourceId || !c.sourceId));
+    return legacy.length === 1 ? legacy[0] : null;
+  };
+  // Require mutual selection with the SAME exact-source-first rule. A base
+  // with an existing source-linked JV cannot also be claimed by a legacy row.
+  const candidate = pick(row);
+  const reverse = candidate && pick(candidate);
+  return reverse && (reverse === row || (row.id && reverse.id === row.id) ||
+    (row.sourceId && reverse.sourceId === row.sourceId)) ? candidate : null;
+}
+
 export function isHzInvoiceType(type) {
   return perspectivePairOf(type) != null;
 }

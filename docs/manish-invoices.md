@@ -1,6 +1,6 @@
 # Manish Invoices
 
-An installable companion to **Print for Manish**. It shows the live monthly invoice sheet, payment status, and linked invoice documents in a separate window.
+An installable companion to **Print for Mark - Subs**. It shows the live invoice grid, payment status, and linked invoice documents in a compact separate window. The app keeps the name **Manish Invoices**; the user corrected the original spreadsheet reference on 2026-12-03.
 
 ## Open and install
 
@@ -17,13 +17,14 @@ Chrome's [web app instructions](https://support.google.com/chrome/answer/9658361
 
 ## Use the sheet
 
-- **Period:** rolling window, selected full years, custom inclusive month range, or all dated data.
-- **Type:** ENG, PM, MHZ, and MHZ PM. ENG is selected initially. The view includes active invoice projects and sorts by project number, matching Print for Manish.
-- **Search:** project number, project name, or a recorded invoice number within the displayed period. **Jump to month** scrolls to that month.
-- **Colors:** red = unpaid, yellow = submitted/attached, green = paid. A future projection keeps its uncolored appearance, even when a payment or file has already been recorded.
-- **Documents:** select an invoice number or amount. Every monthly file is individually available. The panel distinguishes **Received by MSMM** from **Paid to sub** and clearly identifies paid entries without attached files.
+- **Layout:** months across columns; each project followed by its sub/prime/MSMM lines. Contract, period Total, Total Billed, and Remaining use the shared Mark-Subs calculations, including amendments. Compact rows and pinned project labels keep the grid easy to scan.
+- **Period:** selected full years (current year initially), rolling window, custom inclusive month range, or all dated data. Year buttons switch between grids without stacking them on screen.
+- **Type:** ENG, PM, MHZ, and MHZ PM. ENG is selected initially. Active projects sort by project number, matching Mark - Subs.
+- **Search:** project number/name, firm name, or recorded invoice number within the selected period. Matching a firm retains its full project group.
+- **Colors:** red = unpaid, yellow = submitted/attached, green = paid. Future cells remain projections unless the project has an invoice for that month, following Mark-Subs bill-ahead rules. Each firm's color uses its own payment and file evidence.
+- **Documents:** select an amount, including zero amounts with files or recorded payments. Every monthly file is individually available. The panel distinguishes **Received by MSMM**, **Paid to sub**, and JV project/prime payment status, and clearly identifies paid entries without attached files.
 - **View:** the panel tries the browser's PDF preview. Use **Open in new tab** when the browser does not render embedded PDFs, including some embedded browsers.
-- **Excel** exports the visible projects and period. Selected full years produce one worksheet per year. **Print** uses the same monthly table, repeats its headers, and uses landscape layout. Enable background graphics in the browser print dialog if colors are disabled there.
+- **Excel** exports the filtered projects and entire selected period, with one worksheet per year. **Print** includes all selected year grids, repeats their headers, and uses landscape layout. Billed and remaining are whole-project summaries across all years; Total sums only the months in the selected period. Enable background graphics in the browser print dialog if colors are disabled there.
 
 This companion reads existing records. Edit amounts, payments, and attachments in Beacon. Launching or refreshing the companion does not write invoice data.
 
@@ -63,10 +64,10 @@ The private Sites project is `appgprj_6b11acda16b48191af8cce54217c8019`. Its hos
 ## Code and invariants
 
 - `src/manish/` owns the app, lifecycle, period/search model, spreadsheet, file viewer, and installation help.
-- `src/utils/manish-xlsx.js` is the shared calculation and status model for both the sheet and Excel. Monthly metadata now includes file records, year/month, payment information, and stable project/party identities.
+- `src/utils/mark-xlsx.js:buildInvoiceGridSheets({variant:"subs",includeInvoiceDetails:true})` supplies the companion and its Excel export. The optional metadata includes files, invoice IDs/numbers, paid dates, status, and stable project/firm identities; the standard Mark exports retain their existing shape. `manish-xlsx.js` still owns the original Print for Manish spreadsheet and shared payment colors.
 - `data.js:loadBeacon({ invoiceOnly: true })` reuses the existing normalization and sub matrix, skips unrelated tables, and requires complete paginated reads for invoice dependencies. Failed file reads reject the snapshot instead of looking like missing invoices. The default Beacon loader retains its existing behavior.
-- MHZ/MHZ PM metadata resolves from the same ENG/PM row and calendar month as its displayed amount. Prefer an exact source project; number fallback requires an unambiguous legacy relationship. A missing base year has empty metadata.
-- Open details use project identity, year/month, and company ID. Refreshing the sheet must never switch an open PDF because a month was inserted or subs were reordered.
+- MHZ/MHZ PM project total and remainder use the JV's own invoice/status. Synthetic MSMM uses the linked ENG/PM invoice and calendar month; prefer an exact source project, with only an unambiguous number fallback. Real firms use their own company/kind/month files and paid dates. A missing base year has empty MSMM metadata.
+- Open details use a stable project/type/firm key and calendar year/month. Refreshing the sheet must never switch an open PDF because a month was inserted or firms were reordered.
 - The app checks `createAccess(...).canTab("invoice")` before reading invoices. Account changes and sign-out invalidate in-flight data and document requests. A same-account refresh failure retains the last successful data with a stale-data message; first loads fail closed.
 - Service-worker rules retain NetworkFirst navigation, no precached HTML/NavigationRoute, and NetworkOnly Supabase/storage traffic. Use the existing PWA update lifecycle.
 
@@ -78,4 +79,4 @@ node frontend/scripts/test_manish_xlsx.mjs
 node frontend/scripts/test_invoice_perspectives.mjs
 ```
 
-Companion tests cover exact document/perspective selection, missing base years, paid-without-file records, projection appearance, stable selections, pagination failures, account-switch and sign-out races, offline refresh, and repeated print headers. Browser checks use an isolated sample-data harness plus a signed-in, read-only live preview.
+Companion tests cover Mark-Subs amounts/summaries/amendments, independent JV/MSMM files, paid-without-file records, zero-amount document access, bill-ahead colors, stable selections, pagination failures, account-switch and sign-out races, offline refresh, and repeated print headers. Browser checks use a signed-in, read-only live preview.

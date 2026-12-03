@@ -3,6 +3,8 @@
 Date: 2026-12-03
 Status: Execution authorized by the user's “Lets execute it” on 2026-12-03.
 
+**Reference corrected by the user later on 2026-12-03:** Manish Invoices means **Print for Mark - Subs**, with a more compact UI and the same payment/document viewer features. The original stacked-month design below is historical. The current requirements are in `PLAN.md` and `docs/manish-invoices.md`: shared Mark-Subs year grids, months across columns, firms under projects, contract/billed/remaining summaries including amendments, tighter controls/rows, pinned labels, and year navigation. Retain the existing app name, Beacon launcher, access/auth/install behavior, and exact monthly firm invoice identity. Original Print for Manish remains a separate export.
+
 ## Intent
 
 Provide a small, separately launchable invoice app that Manish can pin to a desktop or Dock. Its working surface should look like the existing **Print for Manish** export, with enough interface structure to navigate it, see payment status, identify attached invoices, and open those invoices.

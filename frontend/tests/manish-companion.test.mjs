@@ -81,20 +81,17 @@ test("ambiguous legacy number matches never select another project's private inv
 });
 
 test("open details stay with their calendar month and company when refresh inserts months or reorders subs", () => {
-  const row = build().rows[0];
-  const selection = { rowKey: row.key, year: 2026, monthIdx: 0, companyId: "survey", scope: "sub" };
-  const jan = row.months[0];
-  const refreshed = { rows: [{ ...row, subNames: ["Other sub", "Survey Co", ""], months: [
-    { year: 2025, monthIdx: 11, subs: [] },
-    { ...jan, subs: [{ companyId: "other", amount: 999, files: [wrongFile] }, jan.subs[0]] },
-  ] }], monthTitles: ["DECEMBER 2025", "JANUARY 2026"] };
+  const create = (firms, months = monthDescs) => buildManishView({ rows: [base], subInvoices: firms, monthDescs: months });
+  const line = create(subInvoices).sheets[0].rows.find(r => r.isSub);
+  const selection = { rowKey: line.key, year: 2026, monthIdx: 0 };
+  const reordered = new Map([["project", [{ companyId: "other", companyName: "Other sub", byYear: { 2026: { amounts: [999], files: [[wrongFile]] } } }, ...subInvoices.get("project")]]]);
+  const refreshed = create(reordered, [{ year: 2025, monthIdx: 11 }, ...monthDescs]);
   const detail = invoiceDetail(refreshed, selection);
-  assert.equal(detail.monthTitle, "JANUARY 2026");
+  assert.equal(detail.monthTitle, "Jan 2026");
   assert.equal(detail.partyName, "Survey Co");
   assert.deepEqual(detail.files, [subFile]);
   assert.equal(detail.amount, 1000);
-  refreshed.rows[0].months[1].subs = [];
-  assert.equal(invoiceDetail(refreshed, selection), null);
+  assert.equal(invoiceDetail(create(new Map()), selection), null);
 });
 
 test("fileless paid records remain paid, attached invoices are submitted, and projections stay uncolored", () => {
@@ -115,19 +112,19 @@ test("the companion includes subless and source-less active projects with distin
   const closed = { ...base, id: "closed", projectNumber: "3", billingState: "closed" };
   const between = { ...base, id: "between", projectNumber: "4", billingState: "between" };
   const data = buildManishView({ rows: [base, pm, sourceLess, closed, between], subInvoices, monthDescs, types: ["ENG", "PM"] });
-  assert.deepEqual(data.rows.map(r => r.projectNumber), ["2", "10", "10"]);
-  assert.equal(new Set(data.rows.map(r => r.key)).size, 3);
-  assert.equal(data.rows[0].months[0].msmmAmount, 300);
-  assert.equal(data.rows[0].subNames.length, 3);
+  const projects = data.sheets[0].rows.filter(r => r.level === 0);
+  assert.deepEqual(projects.map(r => r.projectNumber), ["2", "10", "10"]);
+  assert.equal(new Set(projects.map(r => r.key)).size, 3);
+  assert.equal(projects[0].cells[0].value, 300);
   assert.equal(data.includedCount, 3);
 });
 
 test("invoice number search finds a linked base invoice even when only MHZ is shown", () => {
   const data = buildManishView({ rows: [base, hz], subInvoices, monthDescs, types: ["MHZ"], query: " inv-26-01 " });
-  assert.equal(data.rows.length, 1);
-  assert.equal(data.rows[0].type, "MHZ");
-  assert.equal(data.rows[0].months[0].msmmAmount, 2400);
-  assert.equal(buildManishView({ rows: [base, hz], subInvoices, monthDescs, types: ["MHZ"], query: "no-match" }).rows.length, 0);
+  assert.equal(data.includedCount, 1);
+  assert.equal(data.sheets[0].rows[0].type, "MHZ");
+  assert.equal(data.sheets[0].rows.find(r => r.type === "MSMM").cells[0].value, 2400);
+  assert.equal(buildManishView({ rows: [base, hz], subInvoices, monthDescs, types: ["MHZ"], query: "no-match" }).sheets.length, 0);
 });
 
 test("custom and selected-year periods are inclusive and handle year boundaries", () => {

@@ -1,22 +1,42 @@
-import {
-  buildManishExportData, manishDataWindow, manishMonthDescsBetween,
-} from "../utils/manish-xlsx.js";
+import { manishMonthDescsBetween } from "../utils/manish-xlsx.js";
+import { buildInvoiceGridSheets, invoiceSubsDataWindow } from "../utils/mark-xlsx.js";
+import { invoicePerspectiveSiblingFor } from "../invoice-perspectives.js";
+import { groupAmendments, amendmentsForInvoiceIds, amendmentsForSub, amendmentsTotal } from "../invoice-amendments.js";
 
 export const INVOICE_TYPES = ["ENG", "PM", "MHZ", "MHZ PM"];
 
-// Calculate once, then display/export the same rows. In particular, keep all
-// types available to the exporter for linked-perspective MSMM resolution.
-export function buildManishView({ rows = [], subInvoices = new Map(), monthDescs = [], types = ["ENG"], query = "", isActualMonth = () => true }) {
-  const data = buildManishExportData({
-    baseRows: rows.filter(r => (r.billingState || "active") === "active" && types.includes(r.type || "ENG")),
-    allRows: rows, subInvoices, monthDescs, isActualMonth,
+// The companion and its workbook consume the same Mark-Subs model. Keep all
+// active types available to resolve the independent MSMM perspective.
+export function buildManishView({ rows = [], subInvoices = new Map(), amendments = [], monthDescs = [], types = ["ENG"], query = "", isActualMonth = () => true, actualsMinYear = 2026, msmmCompanyId }) {
+  const active = rows.filter(r => (r.billingState || "active") === "active");
+  const index = groupAmendments(amendments);
+  const annotated = active.map(r => {
+    const ids = new Set([...(r.groupIds || [r.id]), ...Object.values(r.byYear || {}).map(y => y.id)]);
+    const sibling = invoicePerspectiveSiblingFor(r, rows);
+    if (sibling) {
+      for (const id of [...(sibling.groupIds || [sibling.id]), ...Object.values(sibling.byYear || {}).map(y => y.id)]) ids.add(id);
+    }
+    return { ...r, amendmentsTotal: amendmentsTotal(amendmentsForInvoiceIds(index.byInvoiceId, ids)) };
+  });
+  const firms = new Map([...subInvoices].map(([projectId, entries]) => [projectId,
+    entries.map(s => ({ ...s, amendments: amendmentsForSub(index.bySubKey, projectId, s.companyId, s.kind) }))]));
+  const data = buildInvoiceGridSheets({ variant: "subs", includeInvoiceDetails: true,
+    baseRows: annotated.filter(r => types.includes(r.type || "ENG")), allRows: annotated,
+    subInvoices: firms, monthDescs, isActualMonth, actualsMinYear, msmmCompanyId,
   });
   const needle = query.trim().toLocaleLowerCase();
-  const visible = data.rows.filter(r => !needle ||
-    [r.projectNumber, r.name, ...r.months.map(m => m.invoiceNumber)]
-      .some(value => String(value || "").toLocaleLowerCase().includes(needle)));
-  visible.sort((a, b) => String(a.projectNumber || "").localeCompare(String(b.projectNumber || ""), undefined, { numeric: true, sensitivity: "base" }) || INVOICE_TYPES.indexOf(a.type) - INVOICE_TYPES.indexOf(b.type));
-  return { ...data, totalCount: data.includedCount, rows: visible, includedCount: visible.length };
+  const projects = new Set(), matches = new Set();
+  for (const sheet of data.sheets) for (const row of sheet.rows) {
+    if (row.spacer) continue;
+    projects.add(row.projectKey);
+    if (!needle || [row.projectNumber, row.projectName, row.name, ...row.cells.map(c => c.invoiceNumber)]
+      .some(value => String(value || "").toLocaleLowerCase().includes(needle))) matches.add(row.projectKey);
+  }
+  return { ...data, totalCount: projects.size, includedCount: matches.size,
+    sheets: data.sheets.map(s => ({ ...s, rows: s.rows.filter(r => !r.spacer && matches.has(r.projectKey)),
+      includedCount: new Set(s.rows.filter(r => !r.spacer && matches.has(r.projectKey)).map(r => r.projectKey)).size,
+    })).filter(s => s.rows.length),
+  };
 }
 
 function parseMonth(value) {
@@ -26,10 +46,10 @@ function parseMonth(value) {
   return { year, month: month - 1 };
 }
 
-export function manishPeriodMonths(options, rows = []) {
+export function manishPeriodMonths(options, rows = [], context = {}) {
   switch (options.mode) {
     case "all": {
-      const w = manishDataWindow(rows);
+      const w = invoiceSubsDataWindow({ baseRows: rows, ...context, includeInvoiceDetails: true });
       return w ? manishMonthDescsBetween(w.startYear, w.startMonth, w.endYear, w.endMonth) : [];
     }
     case "years": {
@@ -49,22 +69,15 @@ export function manishPeriodMonths(options, rows = []) {
 
 export function invoiceDetail(data, selection) {
   if (!selection) return null;
-  const row = data?.rows.find(r => r.key === selection.rowKey);
-  const monthIndex = row?.months.findIndex(m => m.year === selection.year && m.monthIdx === selection.monthIdx);
-  const month = row?.months[monthIndex];
+  const sheet = data?.sheets?.find(s => Number(s.name) === selection.year);
+  const row = sheet?.rows.find(r => r.key === selection.rowKey);
+  const monthIndex = sheet?.monthCols.findIndex(m => m.monthIdx === selection.monthIdx);
+  const month = row?.cells[monthIndex];
   if (!month) return null;
-  const partyIndex = selection.companyId == null ? -1 : month.subs.findIndex(s => s.companyId === selection.companyId);
-  if (selection.companyId != null && partyIndex < 0) return null;
-  const sub = partyIndex < 0 ? null : month.subs[partyIndex];
   return {
-    row, month, monthTitle: data.monthTitles[monthIndex],
-    partyName: sub ? row.subNames[partyIndex] : selection.scope === "total" ? "Project total" : "MSMM",
-    amount: sub ? sub.amount : selection.scope === "total"
-      ? Number(month.msmmAmount || 0) + month.subs.reduce((sum, s) => sum + Number(s.amount || 0), 0)
-      : month.msmmAmount,
-    paid: sub ? sub.paid : month.primePaid,
-    paidAt: sub?.paidAt || null,
-    files: sub ? sub.files || [] : month.primeFiles || [],
-    isSub: !!sub,
+    row: { projectNumber: row.projectNumber, type: row.projectType, name: row.projectName },
+    month, monthTitle: sheet.monthCols[monthIndex].label, partyName: row.partyName,
+    amount: month.value, paid: month.paid, paidAt: month.paidAt, files: month.files || [],
+    isSub: !!row.isSub, paidLabel: row.paidLabel, paymentNote: row.paymentNote,
   };
 }
